@@ -13,11 +13,13 @@ export const useSettlementsStore = defineStore('settlements', () => {
   const expensesStore = useExpensesStore()
   const settlements = computed(() => finance.settlements)
 
+  const activeSettlements = computed(() => settlements.value.filter(item => !item.reversedAt))
+
   function getMemberBalance(memberId: number): number {
     const originalBalance = expensesStore.getMemberBalance(memberId)
-    const sent = settlements.value.filter(item => item.fromMemberId === memberId)
+    const sent = activeSettlements.value.filter(item => item.fromMemberId === memberId)
       .reduce((total, item) => total + item.amount, 0)
-    const received = settlements.value.filter(item => item.toMemberId === memberId)
+    const received = activeSettlements.value.filter(item => item.toMemberId === memberId)
       .reduce((total, item) => total + item.amount, 0)
     return originalBalance + sent - received
   }
@@ -45,5 +47,12 @@ export const useSettlementsStore = defineStore('settlements', () => {
     }))
   }
 
-  return { settlements, balances, pendingTransfers, totalPending, getMemberBalance, addSettlement }
+  async function reverseSettlement(id: string) {
+    await finance.runMutation(() => supabase.rpc('reverse_settlement', {
+      p_group_id: auth.requireMember().group_id,
+      p_settlement_id: id,
+    }), 'Registro de pagamento estornado.')
+  }
+
+  return { settlements, reverseSettlement, balances, pendingTransfers, totalPending, getMemberBalance, addSettlement }
 })
