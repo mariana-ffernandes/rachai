@@ -13,9 +13,12 @@ import { formatCurrency } from '@/utils/currency'
 
 import type { Transfer } from '@/types/settlement'
 
+import { useAuthStore } from '@/stores/auth'
+
 const store = useSettlementsStore()
 const members = mockTrip.members
-const currentUserId = 1
+const auth = useAuthStore()
+const currentUserId = auth.requireMember().id
 
 const selectedTransfer = ref<Transfer | null>(null)
 const amount = ref('')

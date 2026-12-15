@@ -11,10 +11,13 @@ import type { PurchaseCategory } from '@/types/purchase'
 import { RouterLink } from 'vue-router'
 import { useExpensesStore } from '@/stores/expenses'
 
+import { useAuthStore } from '@/stores/auth'
+
 const expensesStore = useExpensesStore()
 const store = usePurchasesStore()
 const members = mockTrip.members
-const currentUserId = 1
+const auth = useAuthStore()
+const currentUserId = auth.requireMember().id
 
 const showForm = ref(false)
 const description = ref('')

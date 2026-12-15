@@ -21,10 +21,12 @@ import { computed } from 'vue'
 import { useExpensesStore } from '@/stores/expenses'
 import { splitAmount } from '@/utils/split'
 import { useSettlementsStore } from '@/stores/settlements'
+import { useAuthStore } from '@/stores/auth'
 
 const settlementsStore = useSettlementsStore()
 const expensesStore = useExpensesStore()
-const currentUserId = 1
+const auth = useAuthStore()
+const currentUserId = auth.requireMember().id
 
 const balance = computed(() =>
     settlementsStore.getMemberBalance(currentUserId),
@@ -55,7 +57,7 @@ const purchasesStore = usePurchasesStore()
         <!-- Saudação -->
         <section>
             <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-                Olá, Mariana! 👋
+                Olá, {{ auth.member?.display_name }}! 👋
             </h1>
 
             <p class="mt-1 text-sm text-slate-500">

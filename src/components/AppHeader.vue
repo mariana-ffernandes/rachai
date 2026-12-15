@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { Wallet } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
+
+import { computed } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+
+const initials = computed(() =>
+    auth.member?.display_name.slice(0, 2).toUpperCase() ?? '',
+)
 </script>
 
 <template>
@@ -17,7 +26,7 @@ import { RouterLink } from 'vue-router'
 
         <RouterLink :to="{ name: 'profile' }" aria-label="Meu perfil"
             class="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-sm font-semibold text-emerald-800">
-            MF
+            {{ initials }}
         </RouterLink>
     </header>
 </template>

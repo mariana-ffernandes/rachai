@@ -10,7 +10,7 @@ import { formatCurrency } from '@/utils/currency'
 import { splitAmount } from '@/utils/split'
 
 import type { PurchaseCategory } from '@/types/purchase'
-
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,7 +20,8 @@ const plannedPurchaseId = ref<string | null>(null)
 
 const store = useExpensesStore()
 const members = mockTrip.members
-const currentUserId = 1
+const auth = useAuthStore()
+const currentUserId = auth.requireMember().id
 
 const showForm = ref(false)
 const description = ref('')
