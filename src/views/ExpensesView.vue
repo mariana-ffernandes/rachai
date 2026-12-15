@@ -4,13 +4,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { usePurchasesStore } from '@/stores/purchases'
 import { Plus, Receipt, Trash2, X } from '@lucide/vue'
 
-import { mockTrip } from '@/mocks/trip'
+
 import { useExpensesStore } from '@/stores/expenses'
 import { formatCurrency } from '@/utils/currency'
 import { splitAmount } from '@/utils/split'
 
 import type { PurchaseCategory } from '@/types/purchase'
 import { useAuthStore } from '@/stores/auth'
+import { useFinanceStore } from '@/stores/finance'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,11 +19,11 @@ const purchasesStore = usePurchasesStore()
 
 const plannedPurchaseId = ref<string | null>(null)
 
+const finance = useFinanceStore()
 const store = useExpensesStore()
-const members = mockTrip.members
+const members = computed(() => finance.members)
 const auth = useAuthStore()
 const currentUserId = auth.requireMember().id
-
 const showForm = ref(false)
 const description = ref('')
 const category = ref<PurchaseCategory>('Transporte')
@@ -31,7 +32,7 @@ const paidById = ref(currentUserId)
 const error = ref('')
 
 const participantIds = ref<number[]>(
-    members.map(member => member.id),
+    members.value.map(member => member.id),
 )
 
 const categories: PurchaseCategory[] = [
@@ -63,7 +64,7 @@ const shares = computed<Record<number, number>>(() => {
 })
 
 function getMemberName(id: number): string {
-    return members.find(member => member.id === id)?.name
+    return members.value.find(member => member.id === id)?.name
         ?? 'Integrante'
 }
 
@@ -72,12 +73,19 @@ function resetForm() {
     category.value = 'Transporte'
     amount.value = ''
     paidById.value = currentUserId
-    participantIds.value = members.map(member => member.id)
+    participantIds.value = members.value.map(member => member.id)
     error.value = ''
     plannedPurchaseId.value = null
 }
 
-function saveExpense() {
+function openForm() {
+    if (!finance.canWrite) return
+    resetForm()
+    showForm.value = true
+}
+
+async function saveExpense() {
+    if (!finance.canWrite) return
     error.value = ''
 
     if (!description.value.trim()) {
@@ -94,9 +102,8 @@ function saveExpense() {
         error.value = 'Selecione pelo menos um participante.'
         return
     }
-
     try {
-        store.addExpense({
+        await store.addExpense({
             description: description.value,
             category: category.value,
             amount: amountInCents.value,
@@ -113,6 +120,15 @@ function saveExpense() {
         error.value = err instanceof Error
             ? err.message
             : 'Não foi possível salvar a despesa.'
+    }
+}
+
+async function removeExpense(id: string) {
+    if (!finance.canWrite || !window.confirm('Excluir esta despesa? Isso recalcula os saldos do grupo.')) return
+    try {
+        await store.removeExpense(id)
+    } catch (err) {
+        window.alert(err instanceof Error ? err.message : 'Não foi possível excluir a despesa.')
     }
 }
 
@@ -216,8 +232,8 @@ watch(
         </section>
 
         <button v-if="!showForm" type="button"
-            class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 p-4 font-semibold text-white"
-            @click="showForm = true">
+            class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 p-4 font-semibold text-white disabled:opacity-50"
+            :disabled="!finance.canWrite" @click="openForm">
             <Plus :size="20" />
             Nova despesa
         </button>
@@ -236,7 +252,7 @@ watch(
                 </h2>
 
 
-                <button type="button" aria-label="Fechar formulário" class="p-2 text-slate-400" @click="closeForm">
+                <button type="button" aria-label="Fechar formulário" class="p-2 text-slate-400" :disabled="finance.busy" @click="closeForm">
                     <X :size="20" />
                 </button>
             </div>
@@ -251,14 +267,14 @@ watch(
             <label class="block text-sm font-medium">
                 Descrição
 
-                <input v-model="description" placeholder="Ex.: Abastecimento"
+                <input v-model="description" :disabled="finance.busy" placeholder="Ex.: Abastecimento"
                     class="mt-1 w-full rounded-xl border border-slate-200 p-3" />
             </label>
 
             <label class="block text-sm font-medium">
                 Categoria
 
-                <select v-model="category" class="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3">
+                <select v-model="category" :disabled="finance.busy" class="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3">
                     <option v-for="item in categories" :key="item" :value="item">
                         {{ item }}
                     </option>
@@ -268,14 +284,14 @@ watch(
             <label class="block text-sm font-medium">
                 Valor pago (R$)
 
-                <input v-model="amount" inputmode="decimal" placeholder="0,00"
+                <input v-model="amount" :disabled="finance.busy" inputmode="decimal" placeholder="0,00"
                     class="mt-1 w-full rounded-xl border border-slate-200 p-3" />
             </label>
 
             <label class="block text-sm font-medium">
                 Quem pagou?
 
-                <select v-model="paidById" class="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3">
+                <select v-model="paidById" :disabled="finance.busy" class="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3">
                     <option v-for="member in members" :key="member.id" :value="member.id">
                         {{ member.name }}
                     </option>
@@ -289,7 +305,7 @@ watch(
 
                 <label v-for="member in members" :key="member.id"
                     class="flex items-center gap-3 border-b border-slate-100 py-3">
-                    <input v-model="participantIds" type="checkbox" :value="member.id"
+                    <input v-model="participantIds" :disabled="finance.busy" type="checkbox" :value="member.id"
                         class="h-5 w-5 accent-emerald-700" />
 
                     <span class="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
@@ -326,8 +342,8 @@ watch(
                 {{ error }}
             </p>
 
-            <button type="submit" class="w-full rounded-xl bg-emerald-700 p-3 font-semibold text-white">
-                Salvar despesa
+            <button type="submit" class="w-full rounded-xl bg-emerald-700 p-3 font-semibold text-white disabled:opacity-50" :disabled="!finance.canWrite">
+                {{ finance.busy ? 'Aguarde...' : 'Salvar despesa' }}
             </button>
         </form>
 
@@ -375,18 +391,11 @@ watch(
                 <div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
                     <span class="text-xs text-slate-500">
                         Sua parte:
-                        {{
-                            formatCurrency(
-                                splitAmount(
-                                    expense.amount,
-                                    expense.participantIds,
-                                )[currentUserId] ?? 0,
-                            )
-                        }}
+                        {{ formatCurrency(expense.shares[currentUserId] ?? 0) }}
                     </span>
 
-                    <button type="button" aria-label="Excluir despesa" class="rounded-lg p-2 text-red-500"
-                        @click="store.removeExpense(expense.id)">
+                    <button type="button" aria-label="Excluir despesa" class="rounded-lg p-2 text-red-500 disabled:opacity-50" :disabled="!finance.canWrite"
+                        @click="removeExpense(expense.id)">
                         <Trash2 :size="17" />
                     </button>
                 </div>

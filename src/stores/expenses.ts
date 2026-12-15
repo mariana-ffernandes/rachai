@@ -1,14 +1,14 @@
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { defineStore } from 'pinia'
-
+import { supabase } from '@/services/supabase'
+import { useAuthStore } from '@/stores/auth'
+import { useFinanceStore } from '@/stores/finance'
 import type { Expense } from '@/types/expense'
-import { splitAmount } from '@/utils/split'
-import { mockTrip } from '@/mocks/trip'
-import { usePurchasesStore } from '@/stores/purchases'
 
 export const useExpensesStore = defineStore('expenses', () => {
-  const expenses = ref<Expense[]>([])
-
+  const auth = useAuthStore()
+  const finance = useFinanceStore()
+  const expenses = computed(() => finance.expenses)
   const totalSpent = computed(() =>
     expenses.value.reduce((total, expense) => total + expense.amount, 0),
   )
@@ -20,69 +20,34 @@ export const useExpensesStore = defineStore('expenses', () => {
   }
 
   function getMemberShare(memberId: number): number {
-    return expenses.value.reduce((total, expense) => {
-      const shares = splitAmount(expense.amount, expense.participantIds)
-
-      return total + (shares[memberId] ?? 0)
-    }, 0)
+    return expenses.value.reduce((total, expense) => total + (expense.shares[memberId] ?? 0), 0)
   }
 
   function getMemberBalance(memberId: number): number {
     return getMemberPaid(memberId) - getMemberShare(memberId)
   }
 
-  function addExpense(expense: Omit<Expense, 'id' | 'createdAt'>) {
-    // Validação dos dados
-    if (!expense.description.trim() || expense.amount <= 0) {
-      throw new Error('Dados da despesa inválidos.')
-    }
-
-    // Validação dos integrantes
-    const validIds = mockTrip.members.map((member) => member.id)
-
-    if (
-      !validIds.includes(expense.paidById) ||
-      expense.participantIds.some((id) => !validIds.includes(id))
-    ) {
-      throw new Error('Integrante inválido.')
-    }
-
-    // Validação do rateio
-    splitAmount(expense.amount, expense.participantIds)
-
-    // Validação da compra planejada
-    if (expense.plannedPurchaseId) {
-      const purchasesStore = usePurchasesStore()
-
-      const purchaseExists = purchasesStore.purchases.some(
-        (purchase) => purchase.id === expense.plannedPurchaseId,
-      )
-
-      if (!purchaseExists) {
-        throw new Error('Compra planejada não encontrada.')
-      }
-
-      const alreadyPurchased = expenses.value.some(
-        (item) => item.plannedPurchaseId === expense.plannedPurchaseId,
-      )
-
-      if (alreadyPurchased) {
-        throw new Error('Esta compra já possui uma despesa registrada.')
-      }
-    }
-
-    // Inserção somente após todas as validações
-    expenses.value.unshift({
-      ...expense,
-      description: expense.description.trim(),
-      participantIds: [...new Set(expense.participantIds)],
-      id: crypto.randomUUID(),
-      createdAt: new Date().toISOString(),
-    })
+  async function addExpense(expense: Omit<Expense, 'id' | 'createdAt'>) {
+    await finance.runMutation(() =>
+      supabase.rpc('create_expense', {
+        p_group_id: auth.requireMember().group_id,
+        p_description: expense.description,
+        p_category: expense.category,
+        p_amount: expense.amount,
+        p_paid_by_id: expense.paidById,
+        p_participant_ids: expense.participantIds,
+        p_planned_purchase_id: expense.plannedPurchaseId ?? null,
+      }),
+    )
   }
 
-  function removeExpense(id: string) {
-    expenses.value = expenses.value.filter((expense) => expense.id !== id)
+  async function removeExpense(id: string) {
+    await finance.runMutation(() =>
+      supabase.rpc('delete_expense', {
+        p_group_id: auth.requireMember().group_id,
+        p_expense_id: id,
+      }),
+    )
   }
 
   return {

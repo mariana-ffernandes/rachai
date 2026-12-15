@@ -52,7 +52,7 @@ async function handleLogin() {
             </div>
 
             <h2 class="text-xl font-bold text-slate-900">
-                Bem-vindo de volta!
+                Bem-vindo(a)!
             </h2>
 
             <p class="mt-1 text-sm text-slate-500">

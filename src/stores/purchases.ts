@@ -1,49 +1,40 @@
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { defineStore } from 'pinia'
-
-import type { PlannedPurchase } from '@/types/purchase'
+import { supabase } from '@/services/supabase'
+import { useAuthStore } from '@/stores/auth'
+import { useFinanceStore } from '@/stores/finance'
 import { splitAmount } from '@/utils/split'
+import type { PlannedPurchase } from '@/types/purchase'
 
 export const usePurchasesStore = defineStore('purchases', () => {
-  const purchases = ref<PlannedPurchase[]>([])
-
+  const auth = useAuthStore()
+  const finance = useFinanceStore()
+  const purchases = computed(() => finance.purchases)
   const totalPlanned = computed(() =>
     purchases.value.reduce((total, purchase) => total + purchase.estimatedAmount, 0),
   )
 
   function getMemberShare(memberId: number): number {
-    return purchases.value.reduce((total, purchase) => {
-      const shares = splitAmount(purchase.estimatedAmount, purchase.participantIds)
-
-      return total + (shares[memberId] ?? 0)
-    }, 0)
+    return purchases.value.reduce((total, purchase) =>
+      total + (splitAmount(purchase.estimatedAmount, purchase.participantIds)[memberId] ?? 0), 0)
   }
 
-  function addPurchase(purchase: Omit<PlannedPurchase, 'id' | 'createdAt'>) {
-    if (!purchase.description.trim() || purchase.estimatedAmount <= 0) {
-      throw new Error('Dados da compra inválidos.')
-    }
-
-    splitAmount(purchase.estimatedAmount, purchase.participantIds)
-
-    purchases.value.unshift({
-      ...purchase,
-      description: purchase.description.trim(),
-      participantIds: [...new Set(purchase.participantIds)],
-      id: crypto.randomUUID(),
-      createdAt: new Date().toISOString(),
-    })
+  async function addPurchase(purchase: Omit<PlannedPurchase, 'id' | 'createdAt'>) {
+    await finance.runMutation(() => supabase.rpc('create_planned_purchase', {
+      p_group_id: auth.requireMember().group_id,
+      p_description: purchase.description,
+      p_category: purchase.category,
+      p_estimated_amount: purchase.estimatedAmount,
+      p_participant_ids: purchase.participantIds,
+    }))
   }
 
-  function removePurchase(id: string) {
-    purchases.value = purchases.value.filter((purchase) => purchase.id !== id)
+  async function removePurchase(id: string) {
+    await finance.runMutation(() => supabase.rpc('delete_planned_purchase', {
+      p_group_id: auth.requireMember().group_id,
+      p_purchase_id: id,
+    }))
   }
 
-  return {
-    purchases,
-    totalPlanned,
-    getMemberShare,
-    addPurchase,
-    removePurchase,
-  }
+  return { purchases, totalPlanned, getMemberShare, addPurchase, removePurchase }
 })

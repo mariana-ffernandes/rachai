@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Plus, ShoppingBag, Trash2, X } from '@lucide/vue'
-
-import { mockTrip } from '@/mocks/trip'
+import { useFinanceStore } from '@/stores/finance'
 import { usePurchasesStore } from '@/stores/purchases'
 import { formatCurrency } from '@/utils/currency'
 import { splitAmount } from '@/utils/split'
@@ -13,9 +12,10 @@ import { useExpensesStore } from '@/stores/expenses'
 
 import { useAuthStore } from '@/stores/auth'
 
+const finance = useFinanceStore()
 const expensesStore = useExpensesStore()
 const store = usePurchasesStore()
-const members = mockTrip.members
+const members = computed(() => finance.members)
 const auth = useAuthStore()
 const currentUserId = auth.requireMember().id
 
@@ -26,7 +26,7 @@ const amount = ref('')
 const error = ref('')
 
 const participantIds = ref<number[]>(
-    members.map(member => member.id),
+    members.value.map(member => member.id),
 )
 
 const categories: PurchaseCategory[] = [
@@ -63,37 +63,43 @@ function resetForm() {
     description.value = ''
     category.value = 'Bebidas'
     amount.value = ''
-    participantIds.value = members.map(member => member.id)
+    participantIds.value = members.value.map(member => member.id)
     error.value = ''
 }
 
-function savePurchase() {
-    error.value = ''
+function openForm() {
+    if (!finance.canWrite) return
+    resetForm()
+    showForm.value = true
+}
 
+async function savePurchase() {
+    if (!finance.canWrite) return
+    error.value = ''
     if (!description.value.trim()) {
         error.value = 'Informe a descrição da compra.'
         return
     }
-
     if (amountInCents.value <= 0) {
         error.value = 'Informe um valor válido.'
         return
     }
-
-    if (participantIds.value.length === 0) {
+    if (!participantIds.value.length) {
         error.value = 'Selecione pelo menos um participante.'
         return
     }
-
-    store.addPurchase({
-        description: description.value,
-        category: category.value,
-        estimatedAmount: amountInCents.value,
-        participantIds: [...participantIds.value],
-    })
-
-    resetForm()
-    showForm.value = false
+    try {
+        await store.addPurchase({
+            description: description.value,
+            category: category.value,
+            estimatedAmount: amountInCents.value,
+            participantIds: [...participantIds.value],
+        })
+        resetForm()
+        showForm.value = false
+    } catch (err) {
+        error.value = err instanceof Error ? err.message : 'Não foi possível salvar a compra.'
+    }
 }
 
 function getMyShare(
@@ -107,6 +113,15 @@ function getLinkedExpense(purchaseId: string) {
     return expensesStore.expenses.find(
         expense => expense.plannedPurchaseId === purchaseId,
     )
+}
+
+async function removePurchase(id: string) {
+    if (!finance.canWrite || !window.confirm('Excluir esta compra planejada?')) return
+    try {
+        await store.removePurchase(id)
+    } catch (err) {
+        window.alert(err instanceof Error ? err.message : 'Não foi possível excluir a compra.')
+    }
 }
 
 const pendingAmount = computed(() =>
@@ -189,8 +204,8 @@ const purchasedAmount = computed(() =>
 
         <!-- Botão de cadastro -->
         <button v-if="!showForm" type="button"
-            class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 p-4 font-semibold text-white"
-            @click="showForm = true">
+            class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 p-4 font-semibold text-white disabled:opacity-50"
+            :disabled="!finance.canWrite" @click="openForm">
             <Plus :size="20" />
             Nova compra
         </button>
@@ -204,7 +219,7 @@ const purchasedAmount = computed(() =>
                 </h2>
 
                 <button type="button" aria-label="Fechar formulário" class="p-2 text-slate-400"
-                    @click="showForm = false; resetForm()">
+                    :disabled="finance.busy" @click="showForm = false; resetForm()">
                     <X :size="20" />
                 </button>
             </div>
@@ -214,7 +229,7 @@ const purchasedAmount = computed(() =>
                     Descrição
                 </label>
 
-                <input id="description" v-model="description" placeholder="Ex.: Vodka"
+                <input id="description" v-model="description" :disabled="finance.busy" placeholder="Ex.: Vodka"
                     class="w-full rounded-xl border border-slate-200 p-3" />
             </div>
 
@@ -223,7 +238,7 @@ const purchasedAmount = computed(() =>
                     Categoria
                 </label>
 
-                <select id="category" v-model="category" class="w-full rounded-xl border border-slate-200 bg-white p-3">
+                <select id="category" v-model="category" :disabled="finance.busy" class="w-full rounded-xl border border-slate-200 bg-white p-3">
                     <option v-for="item in categories" :key="item" :value="item">
                         {{ item }}
                     </option>
@@ -235,7 +250,7 @@ const purchasedAmount = computed(() =>
                     Valor estimado (R$)
                 </label>
 
-                <input id="amount" v-model="amount" inputmode="decimal" placeholder="0,00"
+                <input id="amount" v-model="amount" :disabled="finance.busy" inputmode="decimal" placeholder="0,00"
                     class="w-full rounded-xl border border-slate-200 p-3" />
             </div>
 
@@ -246,7 +261,7 @@ const purchasedAmount = computed(() =>
 
                 <label v-for="member in members" :key="member.id"
                     class="flex items-center gap-3 border-b border-slate-100 py-3">
-                    <input v-model="participantIds" type="checkbox" :value="member.id"
+                    <input v-model="participantIds" :disabled="finance.busy" type="checkbox" :value="member.id"
                         class="h-5 w-5 accent-emerald-700" />
 
                     <span class="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
@@ -268,8 +283,9 @@ const purchasedAmount = computed(() =>
                 {{ error }}
             </p>
 
-            <button type="submit" class="w-full rounded-xl bg-emerald-700 p-3 font-semibold text-white">
-                Adicionar compra
+            <button type="submit" class="w-full rounded-xl bg-emerald-700 p-3 font-semibold text-white disabled:opacity-50"
+                :disabled="!finance.canWrite">
+                {{ finance.busy ? 'Aguarde...' : 'Adicionar compra' }}
             </button>
         </form>
 
@@ -281,7 +297,7 @@ const purchasedAmount = computed(() =>
                 </h2>
 
                 <span class="text-xs text-slate-500">
-                    {{ store.purchases.length }} itens
+                    {{ store.purchases.length }} {{ store.purchases.length === 1 ? 'item' : 'itens' }}
                 </span>
             </div>
 
@@ -335,7 +351,8 @@ const purchasedAmount = computed(() =>
                     </span>
 
                     <button type="button" aria-label="Excluir compra" v-if="!getLinkedExpense(purchase.id)"
-                        class="rounded-lg p-2 text-red-500 hover:bg-red-50" @click="store.removePurchase(purchase.id)">
+                        class="rounded-lg p-2 text-red-500 hover:bg-red-50 disabled:opacity-50" @click="removePurchase(purchase.id)"
+                        :disabled="!finance.canWrite">
                         <Trash2 :size="17" />
                     </button>
                 </div>
@@ -357,12 +374,15 @@ const purchasedAmount = computed(() =>
                         </p>
                     </div>
 
-                    <RouterLink v-else :to="{
+                    <RouterLink v-else-if="finance.canWrite" :to="{
                         name: 'expenses',
                         query: { purchaseId: purchase.id },
                     }" class="block w-full rounded-xl bg-emerald-700 p-3 text-center text-sm font-semibold text-white">
                         Marcar como comprada
                     </RouterLink>
+                    <button v-else type="button" disabled class="w-full rounded-xl bg-emerald-700 p-3 text-sm font-semibold text-white opacity-50">
+                        Marcar como comprada
+                    </button>
                 </div>
 
             </article>
