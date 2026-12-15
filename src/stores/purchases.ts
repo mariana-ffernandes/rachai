@@ -29,6 +29,18 @@ export const usePurchasesStore = defineStore('purchases', () => {
     }))
   }
 
+  async function updatePurchase(id: string, revision: number, purchase: Omit<PlannedPurchase, 'id' | 'createdAt'>) {
+    await finance.runMutation(() => supabase.rpc('update_planned_purchase', {
+      p_group_id: auth.requireMember().group_id,
+      p_purchase_id: id,
+      p_expected_revision: revision,
+      p_description: purchase.description,
+      p_category: purchase.category,
+      p_estimated_amount: purchase.estimatedAmount,
+      p_participant_ids: purchase.participantIds,
+    }), 'Compra atualizada.')
+  }
+
   async function removePurchase(id: string) {
     await finance.runMutation(() => supabase.rpc('delete_planned_purchase', {
       p_group_id: auth.requireMember().group_id,
@@ -36,5 +48,5 @@ export const usePurchasesStore = defineStore('purchases', () => {
     }))
   }
 
-  return { purchases, totalPlanned, getMemberShare, addPurchase, removePurchase }
+  return { purchases, totalPlanned, getMemberShare, addPurchase, updatePurchase, removePurchase }
 })

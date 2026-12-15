@@ -14,8 +14,7 @@ export const useExpensesStore = defineStore('expenses', () => {
   )
 
   function getMemberPaid(memberId: number): number {
-    return expenses.value
-      .filter((expense) => expense.paidById === memberId)
+    return expenses.value.filter(expense => expense.paidById === memberId)
       .reduce((total, expense) => total + expense.amount, 0)
   }
 
@@ -28,35 +27,36 @@ export const useExpensesStore = defineStore('expenses', () => {
   }
 
   async function addExpense(expense: Omit<Expense, 'id' | 'createdAt'>) {
-    await finance.runMutation(() =>
-      supabase.rpc('create_expense', {
-        p_group_id: auth.requireMember().group_id,
-        p_description: expense.description,
-        p_category: expense.category,
-        p_amount: expense.amount,
-        p_paid_by_id: expense.paidById,
-        p_participant_ids: expense.participantIds,
-        p_planned_purchase_id: expense.plannedPurchaseId ?? null,
-      }),
-    )
+    await finance.runMutation(() => supabase.rpc('create_expense', {
+      p_group_id: auth.requireMember().group_id,
+      p_description: expense.description,
+      p_category: expense.category,
+      p_amount: expense.amount,
+      p_paid_by_id: expense.paidById,
+      p_participant_ids: expense.participantIds,
+      p_planned_purchase_id: expense.plannedPurchaseId ?? null,
+    }))
+  }
+
+  async function updateExpense(id: string, revision: number, expense: Omit<Expense, 'id' | 'createdAt' | 'plannedPurchaseId'>) {
+    await finance.runMutation(() => supabase.rpc('update_expense', {
+      p_group_id: auth.requireMember().group_id,
+      p_expense_id: id,
+      p_expected_revision: revision,
+      p_description: expense.description,
+      p_category: expense.category,
+      p_amount: expense.amount,
+      p_paid_by_id: expense.paidById,
+      p_participant_ids: expense.participantIds,
+    }), 'Despesa atualizada e rateios recalculados.')
   }
 
   async function removeExpense(id: string) {
-    await finance.runMutation(() =>
-      supabase.rpc('delete_expense', {
-        p_group_id: auth.requireMember().group_id,
-        p_expense_id: id,
-      }),
-    )
+    await finance.runMutation(() => supabase.rpc('delete_expense', {
+      p_group_id: auth.requireMember().group_id,
+      p_expense_id: id,
+    }))
   }
 
-  return {
-    expenses,
-    totalSpent,
-    getMemberPaid,
-    getMemberShare,
-    getMemberBalance,
-    addExpense,
-    removeExpense,
-  }
+  return { expenses, totalSpent, getMemberPaid, getMemberShare, getMemberBalance, addExpense, updateExpense, removeExpense }
 })

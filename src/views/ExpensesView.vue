@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePurchasesStore } from '@/stores/purchases'
-import { Plus, Receipt, Trash2, X } from '@lucide/vue'
+import { Plus, Receipt, Trash2, X, Pencil } from '@lucide/vue'
 
 
 import { useExpensesStore } from '@/stores/expenses'
@@ -12,6 +12,7 @@ import { splitAmount } from '@/utils/split'
 import type { PurchaseCategory } from '@/types/purchase'
 import { useAuthStore } from '@/stores/auth'
 import { useFinanceStore } from '@/stores/finance'
+import type { StoredExpense } from '@/stores/finance'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,6 +26,7 @@ const members = computed(() => finance.members)
 const auth = useAuthStore()
 const currentUserId = auth.requireMember().id
 const showForm = ref(false)
+const editing = ref<{ id: string; revision: number } | null>(null)
 const description = ref('')
 const category = ref<PurchaseCategory>('Transporte')
 const amount = ref('')
@@ -69,6 +71,7 @@ function getMemberName(id: number): string {
 }
 
 function resetForm() {
+    editing.value = null
     description.value = ''
     category.value = 'Transporte'
     amount.value = ''
@@ -82,6 +85,20 @@ function openForm() {
     if (!finance.canWrite) return
     resetForm()
     showForm.value = true
+}
+
+function openEdit(expense: StoredExpense) {
+    if (!finance.canWrite) return
+    resetForm()
+    editing.value = { id: expense.id, revision: expense.revision }
+    description.value = expense.description
+    category.value = expense.category
+    amount.value = (expense.amount / 100).toFixed(2).replace('.', ',')
+    paidById.value = expense.paidById
+    participantIds.value = [...expense.participantIds]
+    showForm.value = true
+    if (route.query.purchaseId) void router.replace({ name: 'expenses' })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 async function saveExpense() {
@@ -103,17 +120,19 @@ async function saveExpense() {
         return
     }
     try {
-        await store.addExpense({
+        const expense = {
             description: description.value,
             category: category.value,
             amount: amountInCents.value,
             paidById: paidById.value,
             participantIds: [...participantIds.value],
-
-            ...(plannedPurchaseId.value
-                ? { plannedPurchaseId: plannedPurchaseId.value }
-                : {}),
-        })
+        }
+        if (editing.value) {
+            if (!window.confirm('Salvar alterações? Os saldos serão recalculados, mantendo os pagamentos registrados.')) return
+            await store.updateExpense(editing.value.id, editing.value.revision, expense)
+        } else {
+            await store.addExpense({ ...expense, ...(plannedPurchaseId.value ? { plannedPurchaseId: plannedPurchaseId.value } : {}) })
+        }
 
         closeForm()
     } catch (err) {
@@ -245,7 +264,7 @@ watch(
 
                 <h2 class="font-semibold">
                     {{
-                        plannedPurchaseId
+                        editing ? 'Editar despesa' : plannedPurchaseId
                             ? 'Confirmar compra'
                             : 'Nova despesa'
                     }}
@@ -258,6 +277,9 @@ watch(
             </div>
 
 
+            <div v-if="editing" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+                Os rateios e saldos serão recalculados. Os pagamentos já registrados não serão alterados.
+            </div>
             <div v-if="plannedPurchaseId" class="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
                 Esta despesa está vinculada a uma compra planejada.
                 Confira o valor real e informe quem efetuou o pagamento.
@@ -343,7 +365,7 @@ watch(
             </p>
 
             <button type="submit" class="w-full rounded-xl bg-emerald-700 p-3 font-semibold text-white disabled:opacity-50" :disabled="!finance.canWrite">
-                {{ finance.busy ? 'Aguarde...' : 'Salvar despesa' }}
+                {{ finance.busy ? 'Aguarde...' : editing ? 'Salvar alterações' : 'Salvar despesa' }}
             </button>
         </form>
 
@@ -394,6 +416,9 @@ watch(
                         {{ formatCurrency(expense.shares[currentUserId] ?? 0) }}
                     </span>
 
+                    <button type="button" aria-label="Editar despesa" :disabled="!finance.canWrite" class="ml-auto rounded-lg p-2 text-emerald-700 disabled:opacity-50" @click="openEdit(expense)">
+                        <Pencil :size="17" />
+                    </button>
                     <button type="button" aria-label="Excluir despesa" class="rounded-lg p-2 text-red-500 disabled:opacity-50" :disabled="!finance.canWrite"
                         @click="removeExpense(expense.id)">
                         <Trash2 :size="17" />

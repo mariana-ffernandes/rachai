@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowRight, CheckCircle, Wallet, X } from '@lucide/vue'
+import { ArrowRight, CheckCircle, Wallet, X, Undo2 } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { useFinanceStore } from '@/stores/finance'
+import type { StoredSettlement } from '@/stores/finance'
 import { useSettlementsStore } from '@/stores/settlements'
 import { formatCurrency } from '@/utils/currency'
 import type { Transfer } from '@/types/settlement'
@@ -26,6 +27,21 @@ const currentPending = computed(() => {
 
 function getMemberName(id: number): string {
   return members.value.find(member => member.id === id)?.name ?? 'Integrante'
+}
+
+function canReverse(payment: StoredSettlement) {
+  return !payment.reversedAt && (auth.isAdmin || payment.fromMemberId === currentUserId || payment.toMemberId === currentUserId)
+}
+
+async function reversePayment(payment: StoredSettlement) {
+  if (!finance.canWrite || !canReverse(payment)) return
+  if (!window.confirm('Estornar este registro? Isso reabre o saldo correspondente, mas NÃO devolve dinheiro pelo banco.')) return
+  try {
+    await store.reverseSettlement(payment.id)
+    closePayment()
+  } catch (err) {
+    window.alert(err instanceof Error ? err.message : 'Não foi possível estornar o pagamento.')
+  }
 }
 
 function openPayment(transfer: Transfer) {
@@ -141,8 +157,12 @@ async function confirmPayment() {
         <div class="min-w-0 flex-1">
           <p class="text-sm font-semibold">{{ getMemberName(settlement.fromMemberId) }} → {{ getMemberName(settlement.toMemberId) }}</p>
           <p class="mt-1 text-xs text-slate-500">{{ new Date(settlement.createdAt).toLocaleDateString('pt-BR') }}</p>
+          <p v-if="settlement.reversedAt" class="mt-1 text-xs font-medium text-slate-500">Estornado em {{ new Date(settlement.reversedAt).toLocaleDateString('pt-BR') }} por {{ getMemberName(settlement.reversedById ?? 0) }}</p>
         </div>
-        <p class="text-sm font-bold text-emerald-700">{{ formatCurrency(settlement.amount) }}</p>
+        <div class="text-right">
+          <p class="text-sm font-bold" :class="settlement.reversedAt ? 'text-slate-400 line-through' : 'text-emerald-700'">{{ formatCurrency(settlement.amount) }}</p>
+          <button v-if="canReverse(settlement)" type="button" :disabled="!finance.canWrite" class="mt-2 inline-flex items-center gap-1 rounded-lg p-2 text-xs font-medium text-red-600 disabled:opacity-50" @click="reversePayment(settlement)"><Undo2 :size="15" /> Estornar</button>
+        </div>
       </article>
     </section>
   </div>

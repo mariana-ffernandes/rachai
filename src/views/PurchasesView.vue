@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Plus, ShoppingBag, Trash2, X } from '@lucide/vue'
+import { Plus, ShoppingBag, Trash2, X, Pencil } from '@lucide/vue'
 import { useFinanceStore } from '@/stores/finance'
+import type { StoredPurchase } from '@/stores/finance'
 import { usePurchasesStore } from '@/stores/purchases'
 import { formatCurrency } from '@/utils/currency'
 import { splitAmount } from '@/utils/split'
@@ -20,6 +21,7 @@ const auth = useAuthStore()
 const currentUserId = auth.requireMember().id
 
 const showForm = ref(false)
+const editing = ref<{ id: string; revision: number } | null>(null)
 const description = ref('')
 const category = ref<PurchaseCategory>('Bebidas')
 const amount = ref('')
@@ -60,6 +62,7 @@ const shares = computed<Record<number, number>>(() => {
 })
 
 function resetForm() {
+    editing.value = null
     description.value = ''
     category.value = 'Bebidas'
     amount.value = ''
@@ -71,6 +74,18 @@ function openForm() {
     if (!finance.canWrite) return
     resetForm()
     showForm.value = true
+}
+
+function openEdit(purchase: StoredPurchase) {
+    if (!finance.canWrite || getLinkedExpense(purchase.id)) return
+    resetForm()
+    editing.value = { id: purchase.id, revision: purchase.revision }
+    description.value = purchase.description
+    category.value = purchase.category
+    amount.value = (purchase.estimatedAmount / 100).toFixed(2).replace('.', ',')
+    participantIds.value = [...purchase.participantIds]
+    showForm.value = true
+    window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 async function savePurchase() {
@@ -89,12 +104,17 @@ async function savePurchase() {
         return
     }
     try {
-        await store.addPurchase({
+        const purchase = {
             description: description.value,
             category: category.value,
             estimatedAmount: amountInCents.value,
             participantIds: [...participantIds.value],
-        })
+        }
+        if (editing.value) {
+            await store.updatePurchase(editing.value.id, editing.value.revision, purchase)
+        } else {
+            await store.addPurchase(purchase)
+        }
         resetForm()
         showForm.value = false
     } catch (err) {
@@ -215,7 +235,7 @@ const purchasedAmount = computed(() =>
             @submit.prevent="savePurchase">
             <div class="flex items-center justify-between">
                 <h2 class="font-semibold text-slate-800">
-                    Nova compra
+                    {{ editing ? 'Editar compra' : 'Nova compra' }}
                 </h2>
 
                 <button type="button" aria-label="Fechar formulário" class="p-2 text-slate-400"
@@ -285,7 +305,7 @@ const purchasedAmount = computed(() =>
 
             <button type="submit" class="w-full rounded-xl bg-emerald-700 p-3 font-semibold text-white disabled:opacity-50"
                 :disabled="!finance.canWrite">
-                {{ finance.busy ? 'Aguarde...' : 'Adicionar compra' }}
+                {{ finance.busy ? 'Aguarde...' : editing ? 'Salvar alterações' : 'Adicionar compra' }}
             </button>
         </form>
 
@@ -350,6 +370,9 @@ const purchasedAmount = computed(() =>
                         }}
                     </span>
 
+                    <button v-if="!getLinkedExpense(purchase.id)" type="button" aria-label="Editar compra" :disabled="!finance.canWrite" class="ml-auto rounded-lg p-2 text-emerald-700 disabled:opacity-50" @click="openEdit(purchase)">
+                        <Pencil :size="17" />
+                    </button>
                     <button type="button" aria-label="Excluir compra" v-if="!getLinkedExpense(purchase.id)"
                         class="rounded-lg p-2 text-red-500 hover:bg-red-50 disabled:opacity-50" @click="removePurchase(purchase.id)"
                         :disabled="!finance.canWrite">

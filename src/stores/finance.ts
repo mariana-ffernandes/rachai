@@ -20,17 +20,21 @@ export interface FinancialMember {
   color: string
 }
 
+export type StoredPurchase = PlannedPurchase & { revision: number }
+export type StoredSettlement = Settlement & { reversedAt: string | null; reversedById: number | null }
+
 export type StoredExpense = Omit<Expense, 'plannedPurchaseId'> & {
   plannedPurchaseId: string | null
+  revision: number
   shares: Record<number, number>
 }
 
 interface FinancialSnapshot {
   trip: Trip
   members: { id: number; name: string }[]
-  purchases: PlannedPurchase[]
+  purchases: StoredPurchase[]
   expenses: StoredExpense[]
-  settlements: Settlement[]
+  settlements: StoredSettlement[]
 }
 
 const memberColors = [
@@ -49,6 +53,8 @@ export const useFinanceStore = defineStore('finance', () => {
   const loading = ref(false)
   const busy = ref(false)
   const error = ref('')
+  const notice = ref('')
+  function clearNotice() { notice.value = '' }
 
   const scope = computed(() => {
     const member = auth.member
@@ -60,15 +66,15 @@ export const useFinanceStore = defineStore('finance', () => {
   )
   const canWrite = computed(() => ready.value && !busy.value && !error.value)
   const members = computed<FinancialMember[]>(() =>
-    (ready.value ? (snapshot.value?.members ?? []) : []).map((member, index) => ({
+    (ready.value ? snapshot.value?.members ?? [] : []).map((member, index) => ({
       ...member,
       initials: member.name.slice(0, 2).toUpperCase(),
       color: memberColors[index % memberColors.length] ?? memberColors[0],
     })),
   )
-  const purchases = computed(() => (ready.value ? (snapshot.value?.purchases ?? []) : []))
-  const expenses = computed(() => (ready.value ? (snapshot.value?.expenses ?? []) : []))
-  const settlements = computed(() => (ready.value ? (snapshot.value?.settlements ?? []) : []))
+  const purchases = computed(() => ready.value ? snapshot.value?.purchases ?? [] : [])
+  const expenses = computed(() => ready.value ? snapshot.value?.expenses ?? [] : [])
+  const settlements = computed(() => ready.value ? snapshot.value?.settlements ?? [] : [])
 
   function requireTrip(): Trip & { members: FinancialMember[] } {
     if (!ready.value || !snapshot.value) {
@@ -112,10 +118,11 @@ export const useFinanceStore = defineStore('finance', () => {
     return fetchSnapshot()
   }
 
-  async function runMutation(operation: () => PromiseLike<RpcResult>): Promise<void> {
+  async function runMutation(operation: () => PromiseLike<RpcResult>, message = 'Operação concluída com sucesso.'): Promise<void> {
     // Não libere a trava de uma operação já em execução.
     if (!canWrite.value) throw new Error('Aguarde ou atualize os dados antes de continuar.')
     busy.value = true
+    notice.value = ''
     try {
       try {
         const { error: rpcError } = await operation()
@@ -130,25 +137,15 @@ export const useFinanceStore = defineStore('finance', () => {
       // A gravação foi confirmada. Se a leitura falhar, não anuncie falha no salvamento.
       // O layout exibe um aviso e novas operações ficam bloqueadas até atualizar.
       await fetchSnapshot()
+      notice.value = message
     } finally {
       busy.value = false
     }
   }
 
   return {
-    snapshot,
-    loadedScope,
-    ready,
-    loading,
-    busy,
-    error,
-    canWrite,
-    members,
-    purchases,
-    expenses,
-    settlements,
-    requireTrip,
-    refresh,
-    runMutation,
+    snapshot, loadedScope, ready, loading, busy, error, canWrite, notice, clearNotice,
+    members, purchases, expenses, settlements,
+    requireTrip, refresh, runMutation,
   }
 })

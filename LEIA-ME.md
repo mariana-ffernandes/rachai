@@ -1,212 +1,68 @@
-# Rachaí — integração financeira com Supabase
+# Rachaí — publicação PWA
 
-## Pré-requisitos
+Pacote de arquivos para copiar para a raiz do projeto Vue existente. Nenhuma store, view, migration ou configuração do Supabase é substituída.
 
-As três migrations anteriores devem estar aplicadas no projeto remoto; a store `auth.ts`, o serviço `supabase.ts`, os tipos de compras/despesas/acertos e os utilitários `split.ts`, `settlements.ts`, `currency.ts` devem estar conforme as etapas anteriores. Faça um commit ou stash antes de substituir arquivos. Este pacote não contém credenciais.
+## 1. Instalar dependência
 
-## 1. Migration de leitura
+No projeto:
 
-No terminal do projeto:
-
-```bash
-npx supabase migration list --remote
-npx supabase migration new create_financial_snapshot
+```sh
+npm install -D vite-plugin-pwa@^1.3.0
 ```
 
-Cole **todo** o conteúdo de `sql/get_financial_snapshot.sql` no arquivo SQL novo (com timestamp gerado pelo CLI, na pasta `supabase/migrations`). Não copie a pasta `sql` para o projeto. A função é SECURITY INVOKER, utiliza as políticas de SELECT existentes e carrega o grupo, integrantes, compras, despesas, rateios e acertos em uma única leitura.
+A versão 1.3.0 introduziu suporte ao Vite 8. Se npm acusar incompatibilidade, não use `--force` ou `--legacy-peer-deps`; confira a versão instalada e o erro.
 
-```bash
-npx supabase db push --remote --dry-run
-npx supabase db push --remote
-npx supabase migration list --remote
-```
+## 2. Copiar arquivos
 
-Confirme que só a migration nova será aplicada; se a migration financeira anterior ainda estiver pendente, aplique-a na ordem correta primeiro. Não execute também pelo SQL Editor.
+Mescle as pastas `public/brand` e `public/icons` com a pasta public existente. Copie `vercel.json` e `index.html` para a raiz. Compare `vite.config.ts` com o atual antes de substituir: o arquivo fornecido conserva os plugins Vue, Vue DevTools, Tailwind e alias @ conhecidos. Se houver outras configurações, mantenha-as e acrescente apenas o import e o bloco VitePWA.
 
-## 2. Arquivos para copiar
+A marca é composta de SVG editável e ícones PNG 192, 512, 512 maskable e 180 (Apple). O plugin gera manifest.webmanifest e sw.js durante a build. Não é necessário criar esses dois arquivos manualmente.
 
-- Novo: `src/stores/finance.ts`
-- Substituir: `src/stores/purchases.ts`, `src/stores/expenses.ts`, `src/stores/settlements.ts`, `src/layouts/DefaultLayout.vue`.
-
-Preserve `auth.ts`, `supabase.ts`, os tipos, os utilitários, os componentes e as rotas. Se você personalizou o layout, incorpore as mudanças em vez de sobrescrevê-lo. O layout espera a leitura inicial antes de montar as telas e atualiza a cada 15 segundos quando visível, ao retornar para a aba e ao reconectar. Se a leitura falhar, mostra aviso e bloqueia novas gravações até atualizar. O logout continua descartando o estado em memória.
-
-## 3. Ajustes nas views (não pule esta etapa)
-
-Os trechos abaixo são alterações pontuais sobre os arquivos desenvolvidos na conversa, não substituições completas. O código atual de todas as views não está disponível neste pacote.
-
-### PurchasesView.vue
-
-Acrescente o import e instancie a store:
-
-```ts
-import { useFinanceStore } from '@/stores/finance'
-const finance = useFinanceStore()
-```
-
-Remova o import de `mockTrip` e substitua `const members = mockTrip.members` por:
-
-```ts
-const members = computed(() => finance.members)
-```
-
-No script (não no template), substitua `members.map(...)` por `members.value.map(...)` na inicialização dos participantes e em `resetForm()`; se houver `members.find`, faça o mesmo. Mantenha `currentUserId` obtido pelo `auth.requireMember().id`. No template, `members` continua sem `.value`.
-
-Substitua `savePurchase` por:
-
-```ts
-async function savePurchase() {
-  error.value = ''
-  if (!description.value.trim()) {
-    error.value = 'Informe a descrição da compra.'
-    return
-  }
-  if (amountInCents.value <= 0) {
-    error.value = 'Informe um valor válido.'
-    return
-  }
-  if (!participantIds.value.length) {
-    error.value = 'Selecione pelo menos um participante.'
-    return
-  }
-  if (!finance.canWrite) return
-  try {
-    await store.addPurchase({
-      description: description.value,
-      category: category.value,
-      estimatedAmount: amountInCents.value,
-      participantIds: [...participantIds.value],
-    })
-    resetForm()
-    showForm.value = false
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Não foi possível salvar a compra.'
-  }
-}
-```
-
-Crie o handler de exclusão:
-
-```ts
-async function removePurchase(id: string) {
-  if (!finance.canWrite || !window.confirm('Excluir esta compra planejada?')) return
-  try {
-    await store.removePurchase(id)
-  } catch (err) {
-    window.alert(err instanceof Error ? err.message : 'Não foi possível excluir a compra.')
-  }
-}
-```
-
-No botão de excluir, troque `@click="store.removePurchase(purchase.id)"` por `@click="removePurchase(purchase.id)"`. Acrescente `:disabled="!finance.canWrite"` e `disabled:opacity-50` à classe desse botão e do botão `type="submit"`. No botão de salvar pode trocar o texto por `{{ finance.busy ? 'Salvando...' : 'Adicionar compra' }}`. Mantenha `getLinkedExpense`, os indicadores e a rota de conversão já existentes.
-
-### ExpensesView.vue
-
-Importe e instancie `useFinanceStore` como na view de compras. Remova o import de `mockTrip`, troque `members` por `computed(() => finance.members)` e ajuste `members.map` / `members.find` para `members.value.map` / `members.value.find` dentro do script. Mantenha os imports `computed`, `ref`, `watch` e a lógica de conversão por `plannedPurchaseId`.
-
-Na função existente, troque `function saveExpense()` por `async function saveExpense()` e acrescente `if (!finance.canWrite) return` imediatamente antes do `try`. Troque `store.addExpense({ ... })` por `await store.addExpense({ ... })`, preservando **todos** os argumentos, inclusive o vínculo `plannedPurchaseId`. Mantenha `closeForm()` somente após o await e o `catch` existente.
-
-Crie o handler:
-
-```ts
-async function removeExpense(id: string) {
-  if (
-    !finance.canWrite ||
-    !window.confirm('Excluir esta despesa? Isso recalcula os saldos do grupo.')
-  )
-    return
-  try {
-    await store.removeExpense(id)
-  } catch (err) {
-    window.alert(err instanceof Error ? err.message : 'Não foi possível excluir a despesa.')
-  }
-}
-```
-
-Troque `@click="store.removeExpense(expense.id)"` por `@click="removeExpense(expense.id)"` no botão de exclusão. Acrescente `:disabled="!finance.canWrite"` e a classe `disabled:opacity-50` aos botões de excluir e salvar. No formulário, a prévia continua usando `splitAmount`, mas no histórico, substitua apenas a expressão que recalcula a parte individual por:
+Opcional: para exibir a marca no AppHeader.vue, substitua apenas o conteúdo do RouterLink que contém a carteira e o texto rachaí. (preserve o link e o avatar):
 
 ```vue
-{{ formatCurrency(expense.shares[currentUserId] ?? 0) }}
+<img src="/brand/logo.svg" alt="Rachaí" class="h-10 w-auto" />
 ```
 
-Mantenha a função `resetForm()` limpando `plannedPurchaseId`, e `closeForm()` limpando o query param, como já foi corrigido.
-
-### SettlementsView.vue
-
-Importe e instancie `useFinanceStore`, remova `mockTrip`, use `const members = computed(() => finance.members)` e altere `members.find` para `members.value.find` no script. Mantenha o usuário atual vindo de `auth`.
-
-Troque `function confirmPayment()` por `async function confirmPayment()` e coloque `if (!finance.canWrite) return` antes do `try`. Troque `store.addSettlement({ ... })` por `await store.addSettlement({ ... })`. Mantenha `closePayment()` após o await. Adicione `:disabled="!finance.canWrite"` e a classe `disabled:opacity-50` aos botões Registrar pagamento e Confirmar pagamento.
-
-### HomeView.vue
-
-Importe e instancie `useFinanceStore`, remova o import de `mockTrip` e substitua:
-
-```ts
-const trip = mockTrip
-```
-
-por:
-
-```ts
-const trip = computed(() => finance.requireTrip())
-```
-
-Na função `getMemberName`, use `trip.value.members.find(...)`. No template, `trip.name` e `trip.members` continuam iguais. Remova o import `splitAmount` se não estiver sendo utilizado em outro ponto. Na parte individual das últimas despesas, use a informação gravada pelo PostgreSQL:
+Na LoginView.vue, substitua a caixa do ícone e o h1 visual pelo seguinte h1 (mantenha o slogan e o formulário):
 
 ```vue
-{{ formatCurrency(expense.shares[currentUserId] ?? 0) }}
+<h1>
+  <img src="/brand/logo.svg" alt="Rachaí" class="mx-auto h-auto w-56 max-w-full" />
+</h1>
 ```
 
-Mantenha `purchasesStore.totalPlanned`, `expensesStore.totalSpent` e o saldo vindo da store de acertos. Se o template ainda utiliza datas fixas, substitua `30 dez — 05 jan` por `{{ formatTripDate(trip.startDate) }} — {{ formatTripDate(trip.endDate) }}` e adicione no script:
+Remova os imports `Wallet` desses componentes apenas se não houver outros usos. O visual dos módulos não precisa mudar.
 
-```ts
-function formatTripDate(date: string | null) {
-  if (!date) return 'A definir'
-  return new Intl.DateTimeFormat('pt-BR', {
-    day: '2-digit',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(`${date}T12:00:00Z`))
-}
-```
+## 3. Teste local de produção
 
-### ProfileView.vue
-
-Importe e instancie `useFinanceStore`; substitua o nome fixo do grupo no template por `{{ finance.requireTrip().name }}`. O layout já espera os dados antes de montar a view. Não altere o logout.
-
-## 4. Testes
-
-```bash
+```sh
 npm run type-check
 npm run build
-npm run dev
+npm run preview
 ```
 
-Use valores de teste, não dados reais: cadastre uma compra planejada de R$ 180,00 para quatro pessoas, atualize a página, confirme por R$ 160,00 paga por Gabriel, confira o saldo de R$ 40,00 da Marifer e o crédito de R$ 120,00 de Gabriel. Registre R$ 20,00 de Marifer para Gabriel: gasto total continua R$ 160,00 e saldo devedor dela passa a R$ 20,00. Abra uma sessão em janela anônima de outro integrante e confira a atualização automática (em até aproximadamente 15 segundos com a aba ativa e conexão funcionando). Teste exclusão de uma despesa vinculada separadamente, **antes de fazer acertos**: a compra deve voltar a pendente. Teste falha de conexão e reconsulta antes de repetir uma gravação.
+Abra o endereço exibido pelo Vite Preview (geralmente http://localhost:4173). Em DevTools > Application, confira Manifest, ícones e Service Workers. Teste login, F5 em /despesas, cadastro e logout. O service worker não roda em npm run dev por padrão.
 
-Para verificar dados administrativos pelo SQL Editor:
+O cache é apenas dos arquivos do app; não há persistência offline dos dados financeiros nem fila offline. Não registre operações sem conexão. O service worker não força recarregamento durante a edição: para ativar uma versão que esteja aguardando, feche todas as abas/janelas do app e reabra.
 
-```sql
-SELECT * FROM public.planned_purchases;
-SELECT * FROM public.expenses;
-SELECT * FROM public.expense_splits;
-SELECT * FROM public.settlements;
-```
+## 4. Git e Vercel
 
-A visão administrativa não é um teste de RLS. Precisamos também testar acesso sem autenticação, usuário sem participação no grupo e chamadas RPC cruzadas. Os testes de concorrência no banco e o comportamento de sessão em múltiplos dispositivos ainda precisam ser realizados.
+Confira `git status --short` e `git check-ignore .env.local`. Não versione chaves secretas, senhas, tokens ou `.env.local`. Inclua package-lock.json se usado pelo projeto. Faça o commit e push para main.
+
+Acesse https://vercel.com/new com GitHub, importe o repositório rachai. Framework Vite, root na raiz, build npm run build, output dist, Node 26.x se disponível (igual ao ambiente local), ou 24.x compatível com engines, desde que a build passe. Configure as variáveis de produção VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY com os valores de .env.local. Nunca inclua a service_role ou secret key no frontend. Deploy.
+
+O vercel.json permite abrir URLs diretamente com createWebHistory e configura revalidação de sw.js e manifest. A URL final será a fornecida pelo painel; não é possível garantir um subdomínio específico. Se a proteção de deployment impedir os outros integrantes de acessar, ajuste a proteção do deployment de produção; o acesso às informações continua protegido pelo login e RLS, não pelo endereço do site nem pela meta noindex.
+
+No Supabase, em Authentication > URL Configuration, ajuste Site URL para a URL HTTPS definitiva. Se usar fluxos de redirecionamento (recuperação de senha, OAuth etc.), autorize somente os endereços de callback realmente necessários. Mantenha cadastro público e login anônimo desativados. Não afrouxe políticas de banco para corrigir erros de acesso. Não use e-mails inventados de terceiros em fluxos de recuperação.
+
+## 5. Instalação nos celulares
+
+- iPhone: abra a URL em Safari, Compartilhar > Adicionar à Tela de Início > Abrir como App da Web (se aparecer) > Adicionar.
+- Android: abra no Chrome, menu ⋮ > Instalar app ou Adicionar à tela inicial > Instalar, conforme a versão.
+
+Teste as contas em dois celulares, recarregue uma rota interna, confira se o ícone e o modo standalone aparecem, sincronize uma despesa de teste, confira os saldos e teste o logout. Remova dados de teste com cuidado; estornar um registro não devolve dinheiro no banco. Não use dados reais até conferir o isolamento de grupos e a autorização das operações em produção.
 
 ## Limitações
 
-- O app carrega o grupo inteiro (adequado aos quatro integrantes; não é uma solução paginada para grandes grupos).
-- A sincronização usa polling, não WebSocket/Realtime. Não funciona offline e não há fila de gravações.
-- Não há idempotência de despesas avulsas, compras novas ou pagamentos parciais quando uma requisição falha de forma ambígua. Confira o histórico antes de tentar novamente. O bloqueio no frontend evita chamadas locais simultâneas, mas não resolve reenvios após falhas de rede.
-- Todos os membros podem registrar e excluir os dados permitidos pelas RPCs existentes. Não há auditoria nem confirmação bancária; pagamentos são registros manuais. Excluir despesas após acertos altera saldos; edição e estorno continuam pendentes.
-- Cada conta ainda pertence a um único grupo na store de autenticação existente. A troca de grupo não foi implementada.
-- Os arquivos foram preparados com base nas interfaces anteriores; não foram compilados dentro do seu projeto nem executados no banco remoto.
-
-Após validar, confira `git status`, mantenha `.env.local` ignorado e faça o commit:
-
-```bash
-git add .
-git commit -m "feat: persist shared finances in Supabase"
-git push -u origin HEAD
-```
+Arquivos gerados com base nas configurações conhecidas do projeto; a build do Vue e o deploy não foram executados nesta máquina. Não há marca registrada ou verificação de disponibilidade do nome. O aplicativo ainda precisa de internet para as operações financeiras. O pacote não contém segredos.

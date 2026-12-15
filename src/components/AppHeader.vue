@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Wallet } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 
 import { computed } from 'vue'
@@ -16,12 +15,9 @@ const initials = computed(() =>
     <header class="sticky top-0 z-20 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
         <RouterLink :to="{ name: 'home' }" class="flex items-center gap-2">
             <div class="rounded-xl bg-emerald-100 p-2">
-                <Wallet :size="22" class="text-emerald-700" />
+                <img src="/brand/logo.svg" alt="Rachaí" class="h-10 w-auto" />
             </div>
 
-            <span class="text-2xl font-bold tracking-tight text-emerald-800">
-                rachaí.
-            </span>
         </RouterLink>
 
         <RouterLink :to="{ name: 'profile' }" aria-label="Meu perfil"
