@@ -57,10 +57,8 @@ onUnmounted(() => {
         <div v-if="finance.error" role="alert" class="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
           <p class="font-semibold">Não foi possível atualizar os dados.</p>
           <p class="mt-1">{{ finance.error }}</p>
-          <p class="mt-1">Os dados exibidos podem estar desatualizados. Novas operações ficam bloqueadas até atualizar.
-          </p>
-          <button type="button" :disabled="finance.loading || finance.busy"
-            class="mt-3 rounded-lg bg-amber-100 px-3 py-2 font-semibold disabled:opacity-50" @click="finance.refresh()">
+          <p class="mt-1">Os dados exibidos podem estar desatualizados. Novas operações ficam bloqueadas até atualizar.</p>
+          <button type="button" :disabled="finance.loading || finance.busy" class="mt-3 rounded-lg bg-amber-100 px-3 py-2 font-semibold disabled:opacity-50" @click="finance.refresh()">
             Tentar novamente
           </button>
           <button v-if="!finance.ready" type="button" class="ml-2 px-3 py-2 underline" @click="exitAccount">
@@ -71,8 +69,7 @@ onUnmounted(() => {
         <div v-if="!finance.ready && !finance.error" role="status" class="py-10 text-center text-sm text-slate-500">
           Carregando dados do grupo…
         </div>
-        <div v-if="finance.notice && finance.ready" role="status"
-          class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div v-if="finance.notice && finance.ready" role="status" class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
           <span>{{ finance.notice }}</span>
           <button type="button" class="p-2 underline" @click="finance.clearNotice()">Fechar</button>
         </div>

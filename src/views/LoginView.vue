@@ -39,12 +39,10 @@ async function handleLogin() {
             <!-- Identidade visual -->
             <div class="mb-8 text-center">
                 <div class="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-emerald-100">
-                    <Wallet :size="40" class="text-emerald-700" />
+                    <h1>
+                        <img src="/brand/logo.svg" alt="Rachaí" class="mx-auto h-auto w-56 max-w-full" />
+                    </h1>
                 </div>
-
-                <h1 class="text-4xl font-bold text-emerald-800">
-                    rachaí.
-                </h1>
 
                 <p class="mt-2 text-sm text-slate-500">
                     Divida gastos, multiplique momentos.
