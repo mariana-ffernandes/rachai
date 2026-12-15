@@ -1,0 +1,368 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Plus, ShoppingBag, Trash2, X } from '@lucide/vue'
+
+import { mockTrip } from '@/mocks/trip'
+import { usePurchasesStore } from '@/stores/purchases'
+import { formatCurrency } from '@/utils/currency'
+import { splitAmount } from '@/utils/split'
+
+import type { PurchaseCategory } from '@/types/purchase'
+import { RouterLink } from 'vue-router'
+import { useExpensesStore } from '@/stores/expenses'
+
+const expensesStore = useExpensesStore()
+const store = usePurchasesStore()
+const members = mockTrip.members
+const currentUserId = 1
+
+const showForm = ref(false)
+const description = ref('')
+const category = ref<PurchaseCategory>('Bebidas')
+const amount = ref('')
+const error = ref('')
+
+const participantIds = ref<number[]>(
+    members.map(member => member.id),
+)
+
+const categories: PurchaseCategory[] = [
+    'Bebidas',
+    'Narguilé',
+    'Mercado',
+    'Transporte',
+    'Hospedagem',
+    'Outros',
+]
+
+const amountInCents = computed(() => {
+    const value = amount.value.trim()
+
+    if (!/^\d{1,9}([,.]\d{1,2})?$/.test(value)) {
+        return 0
+    }
+
+    return Math.round(Number(value.replace(',', '.')) * 100)
+})
+
+const shares = computed<Record<number, number>>(() => {
+    if (participantIds.value.length === 0) {
+        return {}
+    }
+
+    return splitAmount(
+        amountInCents.value,
+        participantIds.value,
+    )
+})
+
+function resetForm() {
+    description.value = ''
+    category.value = 'Bebidas'
+    amount.value = ''
+    participantIds.value = members.map(member => member.id)
+    error.value = ''
+}
+
+function savePurchase() {
+    error.value = ''
+
+    if (!description.value.trim()) {
+        error.value = 'Informe a descrição da compra.'
+        return
+    }
+
+    if (amountInCents.value <= 0) {
+        error.value = 'Informe um valor válido.'
+        return
+    }
+
+    if (participantIds.value.length === 0) {
+        error.value = 'Selecione pelo menos um participante.'
+        return
+    }
+
+    store.addPurchase({
+        description: description.value,
+        category: category.value,
+        estimatedAmount: amountInCents.value,
+        participantIds: [...participantIds.value],
+    })
+
+    resetForm()
+    showForm.value = false
+}
+
+function getMyShare(
+    estimatedAmount: number,
+    ids: number[],
+) {
+    return splitAmount(estimatedAmount, ids)[currentUserId] ?? 0
+}
+
+function getLinkedExpense(purchaseId: string) {
+    return expensesStore.expenses.find(
+        expense => expense.plannedPurchaseId === purchaseId,
+    )
+}
+
+const pendingAmount = computed(() =>
+    store.purchases
+        .filter(purchase => !getLinkedExpense(purchase.id))
+        .reduce(
+            (total, purchase) => total + purchase.estimatedAmount,
+            0,
+        ),
+)
+
+const purchasedAmount = computed(() =>
+    expensesStore.expenses
+        .filter(expense => expense.plannedPurchaseId)
+        .reduce(
+            (total, expense) => total + expense.amount,
+            0,
+        ),
+)
+</script>
+
+<template>
+    <div class="space-y-5">
+        <section>
+            <h1 class="text-2xl font-bold text-slate-900">
+                Compras planejadas
+            </h1>
+
+            <p class="mt-1 text-sm text-slate-500">
+                Organize os gastos antes da viagem.
+            </p>
+        </section>
+
+        <!-- Resumo -->
+        <section class="rounded-3xl bg-emerald-800 p-5 text-white">
+            <p class="text-sm text-emerald-200">
+                Total planejado
+            </p>
+
+            <p class="mt-1 text-3xl font-bold">
+                {{ formatCurrency(store.totalPlanned) }}
+            </p>
+
+            <div class="my-4 border-t border-white/20"></div>
+
+            <p class="text-xs text-emerald-200">
+                Sua parte prevista
+            </p>
+
+            <p class="mt-1 text-xl font-semibold">
+                {{ formatCurrency(store.getMemberShare(currentUserId)) }}
+            </p>
+
+
+            <div class="my-4 border-t border-white/20"></div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <p class="text-xs text-emerald-200">
+                        Pendente
+                    </p>
+
+                    <p class="mt-1 text-lg font-semibold">
+                        {{ formatCurrency(pendingAmount) }}
+                    </p>
+                </div>
+
+                <div>
+                    <p class="text-xs text-emerald-200">
+                        Compras realizadas
+                    </p>
+
+                    <p class="mt-1 text-lg font-semibold">
+                        {{ formatCurrency(purchasedAmount) }}
+                    </p>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- Botão de cadastro -->
+        <button v-if="!showForm" type="button"
+            class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 p-4 font-semibold text-white"
+            @click="showForm = true">
+            <Plus :size="20" />
+            Nova compra
+        </button>
+
+        <!-- Formulário -->
+        <form v-if="showForm" class="space-y-4 rounded-2xl border border-slate-200 bg-white p-4"
+            @submit.prevent="savePurchase">
+            <div class="flex items-center justify-between">
+                <h2 class="font-semibold text-slate-800">
+                    Nova compra
+                </h2>
+
+                <button type="button" aria-label="Fechar formulário" class="p-2 text-slate-400"
+                    @click="showForm = false; resetForm()">
+                    <X :size="20" />
+                </button>
+            </div>
+
+            <div>
+                <label for="description" class="mb-1 block text-sm font-medium">
+                    Descrição
+                </label>
+
+                <input id="description" v-model="description" placeholder="Ex.: Vodka"
+                    class="w-full rounded-xl border border-slate-200 p-3" />
+            </div>
+
+            <div>
+                <label for="category" class="mb-1 block text-sm font-medium">
+                    Categoria
+                </label>
+
+                <select id="category" v-model="category" class="w-full rounded-xl border border-slate-200 bg-white p-3">
+                    <option v-for="item in categories" :key="item" :value="item">
+                        {{ item }}
+                    </option>
+                </select>
+            </div>
+
+            <div>
+                <label for="amount" class="mb-1 block text-sm font-medium">
+                    Valor estimado (R$)
+                </label>
+
+                <input id="amount" v-model="amount" inputmode="decimal" placeholder="0,00"
+                    class="w-full rounded-xl border border-slate-200 p-3" />
+            </div>
+
+            <div>
+                <p class="mb-3 text-sm font-semibold">
+                    Quem vai participar do rateio?
+                </p>
+
+                <label v-for="member in members" :key="member.id"
+                    class="flex items-center gap-3 border-b border-slate-100 py-3">
+                    <input v-model="participantIds" type="checkbox" :value="member.id"
+                        class="h-5 w-5 accent-emerald-700" />
+
+                    <span class="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold"
+                        :class="member.color">
+                        {{ member.initials }}
+                    </span>
+
+                    <span class="flex-1 text-sm">
+                        {{ member.name }}
+                    </span>
+
+                    <span class="text-sm font-medium">
+                        {{ formatCurrency(shares[member.id] ?? 0) }}
+                    </span>
+                </label>
+            </div>
+
+            <p v-if="error" role="alert" class="text-sm text-red-600">
+                {{ error }}
+            </p>
+
+            <button type="submit" class="w-full rounded-xl bg-emerald-700 p-3 font-semibold text-white">
+                Adicionar compra
+            </button>
+        </form>
+
+        <!-- Lista -->
+        <section class="space-y-3">
+            <div class="flex items-center justify-between">
+                <h2 class="font-semibold text-slate-800">
+                    Lista de compras
+                </h2>
+
+                <span class="text-xs text-slate-500">
+                    {{ store.purchases.length }} itens
+                </span>
+            </div>
+
+            <div v-if="store.purchases.length === 0"
+                class="rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+                <ShoppingBag :size="32" class="mx-auto mb-3 text-slate-400" />
+
+                <p class="text-sm font-medium text-slate-600">
+                    Nenhuma compra planejada
+                </p>
+
+                <p class="mt-1 text-xs text-slate-400">
+                    Adicione os itens que vocês pretendem comprar.
+                </p>
+            </div>
+
+            <article v-for="purchase in store.purchases" :key="purchase.id"
+                class="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+                <div class="flex items-center gap-3">
+                    <div class="rounded-xl bg-emerald-50 p-3">
+                        <ShoppingBag :size="20" class="text-emerald-700" />
+                    </div>
+
+                    <div class="min-w-0 flex-1">
+                        <p class="break-words text-sm font-semibold">
+                            {{ purchase.description }}
+                        </p>
+
+                        <p class="mt-1 text-xs text-slate-500">
+                            {{ purchase.category }} ·
+                            {{ purchase.participantIds.length }} pessoas
+                        </p>
+                    </div>
+
+                    <p class="text-sm font-bold text-slate-800">
+                        {{ formatCurrency(purchase.estimatedAmount) }}
+                    </p>
+                </div>
+
+                <div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
+                    <span class="text-xs text-slate-500">
+                        Sua parte:
+                        {{
+                            formatCurrency(
+                                getMyShare(
+                                    purchase.estimatedAmount,
+                                    purchase.participantIds,
+                                ),
+                            )
+                        }}
+                    </span>
+
+                    <button type="button" aria-label="Excluir compra" v-if="!getLinkedExpense(purchase.id)"
+                        class="rounded-lg p-2 text-red-500 hover:bg-red-50" @click="store.removePurchase(purchase.id)">
+                        <Trash2 :size="17" />
+                    </button>
+                </div>
+
+
+                <div class="mt-3 border-t border-slate-100 pt-3">
+                    <div v-if="getLinkedExpense(purchase.id)" class="rounded-xl bg-emerald-50 p-3">
+                        <p class="text-xs font-semibold text-emerald-700">
+                            ✓ Compra realizada
+                        </p>
+
+                        <p class="mt-1 text-sm font-medium text-emerald-800">
+                            Valor pago:
+                            {{
+                                formatCurrency(
+                                    getLinkedExpense(purchase.id)?.amount ?? 0,
+                                )
+                            }}
+                        </p>
+                    </div>
+
+                    <RouterLink v-else :to="{
+                        name: 'expenses',
+                        query: { purchaseId: purchase.id },
+                    }" class="block w-full rounded-xl bg-emerald-700 p-3 text-center text-sm font-semibold text-white">
+                        Marcar como comprada
+                    </RouterLink>
+                </div>
+
+            </article>
+        </section>
+    </div>
+</template>
